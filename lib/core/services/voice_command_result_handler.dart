@@ -7,8 +7,17 @@ class VoiceCommandResultHandler {
   final Map<VoiceCommand, DateTime> _lastCommandAt = {};
   List<String> _lastProcessedWords = [];
   int _lastProcessedWordCount = 0;
+  String? _lastStrictPartial;
 
-  VoiceCommand? process(String text, {required bool isFinal}) {
+  VoiceCommand? process(
+    String text, {
+    required bool isFinal,
+    bool strictMode = false,
+    void Function(String reason)? onDiscarded,
+  }) {
+    if (strictMode) {
+      return _processStrict(text, isFinal: isFinal, onDiscarded: onDiscarded);
+    }
     final fullResult = VoiceCommandParser.inspect(text);
     final words = fullResult.normalized.isEmpty
         ? <String>[]
@@ -29,12 +38,45 @@ class VoiceCommandResultHandler {
       'normalizado="${fullResult.normalized}" tokens=${fullResult.tokens} '
       'nuevas=${newResult.tokens} comando=$command',
     );
-    if (command == null) return null;
+    if (command == null) {
+      if (newResult.isAmbiguous || matches.length > 1) {
+        onDiscarded?.call('ambiguo');
+      }
+      return null;
+    }
 
     final now = DateTime.now();
     final lastCommandAt = _lastCommandAt[command];
     if (lastCommandAt != null &&
         now.difference(lastCommandAt) < const Duration(milliseconds: 1500)) {
+      onDiscarded?.call('cooldown');
+      return null;
+    }
+    _lastCommandAt[command] = now;
+    return command;
+  }
+
+  VoiceCommand? _processStrict(
+    String text, {
+    required bool isFinal,
+    void Function(String reason)? onDiscarded,
+  }) {
+    final normalized = VoiceCommandParser.normalize(text);
+    final command = VoiceCommandParser.parseStrict(text);
+    final repeatedPartial =
+        !isFinal && command != null && normalized == _lastStrictPartial;
+    _lastStrictPartial = isFinal ? null : normalized;
+    if (command == null || (!isFinal && !repeatedPartial)) {
+      onDiscarded?.call(
+        VoiceCommandParser.isAmbiguous(text) ? 'ambiguo' : 'parser estricto',
+      );
+      return null;
+    }
+    final now = DateTime.now();
+    final lastCommandAt = _lastCommandAt[command];
+    if (lastCommandAt != null &&
+        now.difference(lastCommandAt) < const Duration(milliseconds: 1500)) {
+      onDiscarded?.call('cooldown');
       return null;
     }
     _lastCommandAt[command] = now;
@@ -44,7 +86,10 @@ class VoiceCommandResultHandler {
   void resetSession() {
     _lastProcessedWords = [];
     _lastProcessedWordCount = 0;
+    resetStrictPartial();
   }
+
+  void resetStrictPartial() => _lastStrictPartial = null;
 
   List<String> _newWords(List<String> words) {
     var firstNewWord = 0;

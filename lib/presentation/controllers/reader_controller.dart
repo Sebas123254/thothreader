@@ -7,6 +7,8 @@ import 'package:thothreader/domain/models/reading_session.dart';
 // --- State for TTS/Reading ---
 enum PlayerState { stopped, playing, paused }
 
+const List<double> readingSpeedRates = [0.5, 0.75, 1.0, 1.25, 1.5];
+
 // --- Reader State ---
 class ReaderState {
   final ReadingSession? session;
@@ -54,6 +56,8 @@ class ReaderController extends StateNotifier<ReaderState> {
     );
     _progressSubscription = _ttsService.onProgress.listen(_handleProgress);
   }
+
+  ReaderState get currentState => state;
 
   @override
   void dispose() {
@@ -183,6 +187,21 @@ class ReaderController extends StateNotifier<ReaderState> {
   Future<void> setRate(double rate) async {
     await _ttsService.setRate(rate);
     state = state.copyWith(speedRate: rate);
+  }
+
+  Future<void> slower() => _stepRate(-1);
+
+  Future<void> faster() => _stepRate(1);
+
+  Future<void> _stepRate(int step) async {
+    final currentIndex = readingSpeedRates.indexOf(state.speedRate);
+    final nextIndex = currentIndex + step;
+    if (currentIndex < 0 ||
+        nextIndex < 0 ||
+        nextIndex >= readingSpeedRates.length) {
+      return;
+    }
+    await setRate(readingSpeedRates[nextIndex]);
   }
 
   Future<void> _speakSentence(ReadingSession session, int index) async {

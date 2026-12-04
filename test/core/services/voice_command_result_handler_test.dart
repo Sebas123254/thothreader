@@ -32,5 +32,59 @@ void main() {
       handler.resetSession();
       expect(handler.process('pausa', isFinal: false), isNull);
     });
+
+    test('strict mode requires a final or repeated complete command', () {
+      final handler = VoiceCommandResultHandler();
+
+      expect(
+        handler.process('espera', isFinal: false, strictMode: true),
+        isNull,
+      );
+      expect(
+        handler.process('espera', isFinal: false, strictMode: true),
+        VoiceCommand.pause,
+      );
+      expect(
+        handler.process('por favor espera', isFinal: true, strictMode: true),
+        isNull,
+      );
+    });
+
+    test('reports strict parser and ambiguous-command discards', () {
+      final handler = VoiceCommandResultHandler();
+      final discarded = <String>[];
+
+      expect(
+        handler.process(
+          'por favor espera',
+          isFinal: true,
+          strictMode: true,
+          onDiscarded: discarded.add,
+        ),
+        isNull,
+      );
+      expect(
+        handler.process(
+          'espera sigue',
+          isFinal: true,
+          onDiscarded: discarded.add,
+        ),
+        isNull,
+      );
+      expect(discarded, ['parser estricto', 'ambiguo']);
+    });
+
+    test('reports cooldown discards', () {
+      final handler = VoiceCommandResultHandler();
+      final discarded = <String>[];
+
+      expect(handler.process('pausa', isFinal: true), VoiceCommand.pause);
+      handler.resetSession();
+      expect(
+        handler.process('pausa', isFinal: true, onDiscarded: discarded.add),
+        isNull,
+      );
+      expect(discarded, ['cooldown']);
+    });
   });
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'package:thothreader/presentation/controllers/reader_controller.dart';
 import 'package:thothreader/presentation/providers/voice_command_providers.dart';
 import 'package:thothreader/presentation/widgets/highlighted_sentence.dart';
 import 'package:thothreader/presentation/widgets/reader_controls.dart';
+import 'package:thothreader/presentation/widgets/voice_diagnostics_panel.dart';
 
 /// A page for reading the PDF, featuring auto-scrolling, progress tracking, and word highlighting.
 class ReaderPage extends ConsumerStatefulWidget {
@@ -26,6 +28,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   final ItemScrollController _itemScrollController = ItemScrollController();
   int? _pendingAutoScrollIndex;
   double? _sliderValue;
+  bool _diagnosticsExpanded = false;
 
   @override
   void initState() {
@@ -46,6 +49,17 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   @override
   Widget build(BuildContext context) {
     ref.listen<ReaderState>(readerControllerProvider, (previous, next) {
+      if (previous?.speedRate != next.speedRate) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Velocidad ${next.speedRate}x'),
+              duration: const Duration(seconds: 1),
+            ),
+          );
+      }
+
       if (previous?.currentIndex != next.currentIndex) {
         _pendingAutoScrollIndex = next.currentIndex;
       }
@@ -67,8 +81,25 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     if (activeSession == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Lector')),
-        body: const Center(child: CircularProgressIndicator()),
-        bottomNavigationBar: const SafeArea(child: ReaderControls()),
+        body: Column(
+          children: [
+            if (kDebugMode)
+              VoiceDiagnosticsPanel(
+                isExpanded: _diagnosticsExpanded,
+                onToggle: () => setState(
+                  () => _diagnosticsExpanded = !_diagnosticsExpanded,
+                ),
+              ),
+            const Expanded(child: Center(child: CircularProgressIndicator())),
+          ],
+        ),
+        bottomNavigationBar: SafeArea(
+          child: ReaderControls(
+            onMicrophoneLongPress: kDebugMode
+                ? () => setState(() => _diagnosticsExpanded = true)
+                : null,
+          ),
+        ),
       );
     }
 
@@ -121,6 +152,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
               ],
             ),
           ),
+          if (kDebugMode)
+            VoiceDiagnosticsPanel(
+              isExpanded: _diagnosticsExpanded,
+              onToggle: () =>
+                  setState(() => _diagnosticsExpanded = !_diagnosticsExpanded),
+            ),
           // Sentence List
           Expanded(
             child: NotificationListener<UserScrollNotification>(
@@ -167,7 +204,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
           ),
         ],
       ),
-      bottomNavigationBar: const SafeArea(child: ReaderControls()),
+      bottomNavigationBar: SafeArea(
+        child: ReaderControls(
+          onMicrophoneLongPress: kDebugMode
+              ? () => setState(() => _diagnosticsExpanded = true)
+              : null,
+        ),
+      ),
     );
   }
 

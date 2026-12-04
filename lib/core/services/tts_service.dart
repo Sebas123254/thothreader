@@ -3,6 +3,18 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+double speechRateForPlatform(
+  double multiplier, {
+  required bool isWeb,
+  required TargetPlatform platform,
+}) {
+  if (isWeb) return multiplier;
+  if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
+    return (0.5 * multiplier).clamp(0.1, 1.0).toDouble();
+  }
+  return multiplier;
+}
+
 /// Defines the contract for text-to-speech services.
 abstract class TtsService {
   /// Starts speaking the given text.
@@ -12,8 +24,11 @@ abstract class TtsService {
   Future<void> stop();
 
   /// Sets the speech rate (e.g., 1.0 for normal speed).
-  /// @param rate The desired rate, typically a value between 0.5 and 2.0.
+  /// @param rate The user-selected speed multiplier, typically 0.5 to 1.5.
   Future<void> setRate(double rate);
+
+  /// Sets the TTS volume.
+  Future<void> setVolume(double volume);
 
   /// Event fired when speech playback finishes.
   Stream<void> get onComplete;
@@ -68,7 +83,13 @@ class FlutterTtsService implements TtsService {
       throw StateError('TTS could not set a supported Spanish language');
     }
     debugPrint('TTS language: $selectedLanguage');
-    await _flutterTts.setSpeechRate(1.0);
+    await _flutterTts.setSpeechRate(
+      speechRateForPlatform(
+        1.0,
+        isWeb: kIsWeb,
+        platform: defaultTargetPlatform,
+      ),
+    );
 
     _flutterTts.setCompletionHandler(() {
       _isSpeaking = false;
@@ -110,6 +131,18 @@ class FlutterTtsService implements TtsService {
   @override
   Future<void> setRate(double rate) async {
     await _initialization;
-    await _flutterTts.setSpeechRate(rate);
+    await _flutterTts.setSpeechRate(
+      speechRateForPlatform(
+        rate,
+        isWeb: kIsWeb,
+        platform: defaultTargetPlatform,
+      ),
+    );
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    await _initialization;
+    await _flutterTts.setVolume(volume);
   }
 }

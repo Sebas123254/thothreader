@@ -83,6 +83,32 @@ void main() {
     expect(ttsService.spokenTexts.last, 'Oración 0');
   });
 
+  test('slower and faster move one supported rate step', () async {
+    await controller.slower();
+    expect(controller.state.speedRate, 0.75);
+
+    await controller.faster();
+    expect(controller.state.speedRate, 1.0);
+
+    await controller.faster();
+    expect(controller.state.speedRate, 1.25);
+    expect(ttsService.setRates, [0.75, 1.0, 1.25]);
+  });
+
+  test('rate commands stay within the supported endpoints', () async {
+    await controller.setRate(0.5);
+    ttsService.setRates.clear();
+    await controller.slower();
+    expect(controller.state.speedRate, 0.5);
+    expect(ttsService.setRates, isEmpty);
+
+    await controller.setRate(1.5);
+    ttsService.setRates.clear();
+    await controller.faster();
+    expect(controller.state.speedRate, 1.5);
+    expect(ttsService.setRates, isEmpty);
+  });
+
   test(
     'keeps the last index valid when the final sentence completes',
     () async {

@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:thothreader/core/services/text_quality.dart';
+import 'package:thothreader/data/services/pdf_file_bytes.dart';
 import 'package:thothreader/presentation/providers/pdf_provider.dart';
 import 'package:thothreader/presentation/pages/reader_page.dart';
 
@@ -76,9 +76,11 @@ class _HomePageState extends ConsumerState<HomePage> {
       Uint8List? bytes = file.bytes;
       debugPrint('PDF bytes from selector: ${bytes?.length ?? 'null'}');
       if (bytes == null && file.path != null) {
-        bytes = await File(file.path!).readAsBytes();
+        bytes = await readPdfFileBytes(file.path);
         if (!pageContext.mounted) return;
-        debugPrint('PDF bytes read from path: ${bytes.length}');
+        if (bytes != null) {
+          debugPrint('PDF bytes read from path: ${bytes.length}');
+        }
       }
 
       if (bytes == null) {

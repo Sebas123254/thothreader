@@ -3,15 +3,19 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:thothreader/presentation/controllers/reader_controller.dart';
+import 'package:thothreader/presentation/providers/listen_mode_provider.dart';
 
 import 'voice_microphone_control.dart';
 
 class ReaderControls extends ConsumerWidget {
-  const ReaderControls({super.key});
+  const ReaderControls({super.key, this.onMicrophoneLongPress});
+
+  final VoidCallback? onMicrophoneLongPress;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(readerControllerProvider);
+    final listenMode = ref.watch(listenModeProvider);
     final controller = ref.read(readerControllerProvider.notifier);
     final playIcon = switch (state.playerState) {
       PlayerState.playing => Icons.pause,
@@ -60,19 +64,33 @@ class ReaderControls extends ConsumerWidget {
           tooltip: 'Velocidad de lectura',
           initialValue: state.speedRate,
           onSelected: (rate) => controller.setRate(rate),
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: 0.5, child: Text('0.5x')),
-            PopupMenuItem(value: 0.75, child: Text('0.75x')),
-            PopupMenuItem(value: 1.0, child: Text('1.0x')),
-            PopupMenuItem(value: 1.25, child: Text('1.25x')),
-            PopupMenuItem(value: 1.5, child: Text('1.5x')),
+          itemBuilder: (context) => [
+            for (final rate in readingSpeedRates)
+              PopupMenuItem(value: rate, child: Text('${rate}x')),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Text('${state.speedRate}x'),
           ),
         ),
-        const VoiceMicrophoneControl(),
+        IconButton(
+          tooltip: listenMode == ListenMode.headphones
+              ? 'Cambiar a altavoz'
+              : 'Cambiar a audífonos',
+          onPressed: () {
+            ref
+                .read(listenModeProvider.notifier)
+                .state = listenMode == ListenMode.headphones
+                ? ListenMode.speaker
+                : ListenMode.headphones;
+          },
+          icon: Icon(
+            listenMode == ListenMode.headphones
+                ? Icons.headphones
+                : Icons.volume_up,
+          ),
+        ),
+        VoiceMicrophoneControl(onLongPress: onMicrophoneLongPress),
       ],
     );
   }

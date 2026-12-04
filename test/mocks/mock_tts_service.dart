@@ -5,6 +5,7 @@ import 'package:thothreader/core/services/tts_service.dart';
 class MockTtsService implements TtsService {
   final List<String> spokenTexts = [];
   final List<double> setRates = [];
+  final List<double> setVolumes = [];
   final List<bool> stoppedCalls = [];
   final StreamController<void> _onCompleteController = StreamController<void>();
   final StreamController<Map<int, int>> _onProgressController =
@@ -29,6 +30,11 @@ class MockTtsService implements TtsService {
   @override
   Future<void> setRate(double rate) async {
     setRates.add(rate);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    setVolumes.add(volume);
   }
 
   void triggerComplete() {
