@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:thothreader/presentation/controllers/reader_controller.dart';
 
+import 'voice_microphone_control.dart';
+
 class ReaderControls extends ConsumerWidget {
   const ReaderControls({super.key});
 
@@ -70,6 +72,7 @@ class ReaderControls extends ConsumerWidget {
             child: Text('${state.speedRate}x'),
           ),
         ),
+        const VoiceMicrophoneControl(),
       ],
     );
   }

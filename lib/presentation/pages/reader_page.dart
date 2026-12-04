@@ -8,6 +8,7 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:thothreader/domain/models/reading_session.dart';
 import 'package:thothreader/domain/models/sentence.dart';
 import 'package:thothreader/presentation/controllers/reader_controller.dart';
+import 'package:thothreader/presentation/providers/voice_command_providers.dart';
 import 'package:thothreader/presentation/widgets/highlighted_sentence.dart';
 import 'package:thothreader/presentation/widgets/reader_controls.dart';
 
@@ -34,6 +35,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         ref.read(readerControllerProvider.notifier).setSession(widget.session),
       );
     });
+  }
+
+  @override
+  void dispose() {
+    unawaited(ref.read(voiceDispatcherProvider).stop());
+    super.dispose();
   }
 
   @override

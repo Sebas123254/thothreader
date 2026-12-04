@@ -42,6 +42,11 @@ class FlutterTtsService implements TtsService {
   /// Initializes the TTS engine and sets default parameters.
   Future<void> _initialize() async {
     _flutterTts.setErrorHandler((error) {
+      final normalizedError = error.toLowerCase();
+      if (normalizedError.contains('interrupted') ||
+          normalizedError.contains('canceled')) {
+        return;
+      }
       debugPrint('TTS engine error: $error');
     });
 

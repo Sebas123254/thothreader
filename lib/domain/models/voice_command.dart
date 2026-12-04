@@ -1,1 +1,1 @@
-enum VoiceCommand { pause, resume, repeat, previous }
+enum VoiceCommand { pause, resume, repeat, previous, next }

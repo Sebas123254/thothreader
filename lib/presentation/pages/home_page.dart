@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:thothreader/core/services/text_quality.dart';
 import 'package:thothreader/presentation/providers/pdf_provider.dart';
 import 'package:thothreader/presentation/pages/reader_page.dart';
 
@@ -102,6 +103,18 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
         );
       } else {
+        if (TextQuality.looksBroken(
+          currentSession.sentences.map((sentence) => sentence.text).join(' '),
+        )) {
+          ScaffoldMessenger.of(pageContext).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Este PDF tiene un formato complejo (tablas o columnas) '
+                'y la lectura puede sonar mal.',
+              ),
+            ),
+          );
+        }
         Navigator.push(
           pageContext,
           MaterialPageRoute(
