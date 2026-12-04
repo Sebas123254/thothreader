@@ -44,13 +44,14 @@ class ReaderState {
 class ReaderController extends StateNotifier<ReaderState> {
   final TtsService _ttsService;
 
-  // The actual stream controller from TtsService, used to manage stream subscriptions
   late StreamSubscription<void> _completeSubscription;
   late StreamSubscription<Map<int, int>> _progressSubscription;
 
   ReaderController(this._ttsService) : super(ReaderState()) {
     // Initial setup (e.g., setting up listeners)
-    _completeSubscription = _ttsService.onComplete.listen((_) => _handleCompletion());
+    _completeSubscription = _ttsService.onComplete.listen(
+      (_) => _handleCompletion(),
+    );
     _progressSubscription = _ttsService.onProgress.listen(_handleProgress);
   }
 
@@ -64,102 +65,138 @@ class ReaderController extends StateNotifier<ReaderState> {
   // --- Playback Logic ---
 
   /// Starts or resumes reading the current sentence.
-  void playOrResume() {
-    if (state.session == null || state.session!.sentences.isEmpty) return;
+  Future<void> playOrResume() async {
+    final session = state.session;
+    if (session == null || session.sentences.isEmpty) return;
+    if (state.playerState == PlayerState.playing) return;
 
-    final currentSentence = state.session!.sentences[state.currentIndex];
-    if (state.playerState == PlayerState.playing) return; // Already playing
-
-    _ttsService.stop(); // Ensure no prior speech is running
-
-    // Update state to playing and reset progress
-    state = state.copyWith(playerState: PlayerState.playing, currentWordOffsets: const {});
-
-    // Speak the sentence
-    _ttsService.speak(currentSentence.text);
-  }
-
-  /// Pauses the current reading session.
-  void pause() {
-    if (state.playerState != PlayerState.playing) return;
-    _ttsService.stop();
-    // State remains paused and index/word offsets are preserved implicitly by the TTS stop
-    state = state.copyWith(playerState: PlayerState.paused);
-  }
-
-  /// Resumes reading from the paused state.
-  void resume() {
-    if (state.playerState != PlayerState.paused) return;
-    // Simply call playOrResume which will speak from the current index
-    playOrResume();
-  }
-
-  /// Jumps to the next sentence. If this was the last one, the session finishes.
-  void next() {
-    if (state.session == null) return;
-
-    final nextIndex = state.currentIndex + 1;
-
-    if (nextIndex >= state.session!.sentences.length) {
-      // Finished the session
-      state = state.copyWith(playerState: PlayerState.stopped);
-      // Assuming a dedicated 'finished' state handling or relying on the UI
-      // For now, we set index out of bounds or to max and stop.
-      state = state.copyWith(currentIndex: nextIndex, playerState: PlayerState.stopped);
-      return;
-    }
-
-    // Advance the index
-    state = state.copyWith(
-      currentIndex: nextIndex,
-      playerState: PlayerState.stopped, // Stop playback when jumping
-      currentWordOffsets: const {}, // Clear word progress
-    );
-    // Auto-play next sentence
-    playOrResume();
-  }
-
-  /// Jumps to the previous sentence.
-  void previous() {
-    if (state.currentIndex == 0) return;
-
-    // Go back one index and auto-play
-    state = state.copyWith(
-      currentIndex: state.currentIndex - 1,
-      playerState: PlayerState.stopped,
-      currentWordOffsets: const {},
-    );
-    playOrResume();
-  }
-
-  /// Repeats the current sentence.
-  void jumpTo(int index) {
-    if (index < 0 || index >= state.session!.sentences.length) return;
+    final index = state.currentIndex.clamp(0, session.sentences.length - 1);
     state = state.copyWith(
       currentIndex: index,
       playerState: PlayerState.stopped,
       currentWordOffsets: const {},
     );
-    playOrResume();
+    await _ttsService.stop();
+    if (!identical(state.session, session)) return;
+    await _speakSentence(session, index);
   }
 
-  /// Sets the active reading session.
-  void setSession(ReadingSession session) {
-    _ttsService.stop();
+  /// Pauses the current reading session.
+  Future<void> pause() async {
+    if (state.playerState != PlayerState.playing) return;
+    state = state.copyWith(playerState: PlayerState.paused);
+    await _ttsService.stop();
+  }
+
+  /// Resumes reading from the paused state.
+  Future<void> resume() async {
+    if (state.playerState != PlayerState.paused) return;
+    await playOrResume();
+  }
+
+  /// Jumps to the next sentence and stops at the last valid sentence.
+  Future<void> next() async {
+    final session = state.session;
+    if (session == null || session.sentences.isEmpty) return;
+
+    final lastIndex = session.sentences.length - 1;
+    final currentIndex = state.currentIndex.clamp(0, lastIndex);
+    if (currentIndex == lastIndex) {
+      state = state.copyWith(
+        currentIndex: lastIndex,
+        playerState: PlayerState.stopped,
+        currentWordOffsets: const {},
+      );
+      await _ttsService.stop();
+      return;
+    }
+
     state = state.copyWith(
-      session: session,
-      currentIndex: session.currentIndex,
+      currentIndex: currentIndex + 1,
       playerState: PlayerState.stopped,
       currentWordOffsets: const {},
     );
+    await playOrResume();
+  }
+
+  /// Jumps to the previous sentence.
+  Future<void> previous() async {
+    if (state.currentIndex <= 0) return;
+
+    state = state.copyWith(
+      currentIndex: state.currentIndex - 1,
+      playerState: PlayerState.stopped,
+      currentWordOffsets: const {},
+    );
+    await playOrResume();
+  }
+
+  /// Jumps to a sentence, if a session is available and the index is valid.
+  Future<void> jumpTo(int index) async {
+    final session = state.session;
+    if (session == null ||
+        session.sentences.isEmpty ||
+        index < 0 ||
+        index >= session.sentences.length) {
+      return;
+    }
+
+    state = state.copyWith(
+      currentIndex: index,
+      playerState: PlayerState.stopped,
+      currentWordOffsets: const {},
+    );
+    await playOrResume();
+  }
+
+  /// Repeats the current sentence.
+  Future<void> repeat() async {
+    final session = state.session;
+    if (session == null || session.sentences.isEmpty) return;
+
+    final index = state.currentIndex.clamp(0, session.sentences.length - 1);
+    state = state.copyWith(
+      currentIndex: index,
+      playerState: PlayerState.stopped,
+      currentWordOffsets: const {},
+    );
+    await _ttsService.stop();
+    if (!identical(state.session, session)) return;
+    await _speakSentence(session, index);
+  }
+
+  /// Sets the active reading session.
+  Future<void> setSession(ReadingSession? session) async {
+    state = ReaderState(
+      session: session,
+      currentIndex: session == null || session.sentences.isEmpty
+          ? 0
+          : session.currentIndex.clamp(0, session.sentences.length - 1),
+      speedRate: state.speedRate,
+    );
+    await _ttsService.stop();
   }
 
   // --- Rate Control ---
 
   /// Sets the TTS speaking rate.
   Future<void> setRate(double rate) async {
-    _ttsService.setRate(rate);
+    await _ttsService.setRate(rate);
     state = state.copyWith(speedRate: rate);
+  }
+
+  Future<void> _speakSentence(ReadingSession session, int index) async {
+    state = state.copyWith(
+      currentIndex: index,
+      playerState: PlayerState.playing,
+      currentWordOffsets: const {},
+    );
+    try {
+      await _ttsService.speak(session.sentences[index].text);
+    } catch (_) {
+      state = state.copyWith(playerState: PlayerState.stopped);
+      rethrow;
+    }
   }
 
   // --- Internal Handlers ---
@@ -170,18 +207,22 @@ class ReaderController extends StateNotifier<ReaderState> {
   }
 
   void _handleCompletion() {
-    if (state.playerState == PlayerState.playing) {
-      // Playback finished successfully
-      if (state.currentIndex < state.session!.sentences.length - 1) {
-        // Auto-advance to the next sentence
-        next();
-      } else {
-        // Last sentence finished
-        state = state.copyWith(
-          playerState: PlayerState.stopped,
-          // currentIndex is already past the end, indicating finished
-        );
-      }
+    final session = state.session;
+    if (state.playerState != PlayerState.playing ||
+        session == null ||
+        session.sentences.isEmpty) {
+      return;
+    }
+
+    final lastIndex = session.sentences.length - 1;
+    final currentIndex = state.currentIndex.clamp(0, lastIndex);
+    if (currentIndex < lastIndex) {
+      unawaited(next());
+    } else {
+      state = state.copyWith(
+        currentIndex: lastIndex,
+        playerState: PlayerState.stopped,
+      );
     }
   }
 }
@@ -194,7 +235,8 @@ final ttsServiceProvider = Provider<TtsService>((ref) {
 });
 
 /// Provider for the Reader Controller.
-final readerControllerProvider = StateNotifierProvider<ReaderController, ReaderState>((ref) {
-  final ttsService = ref.watch(ttsServiceProvider);
-  return ReaderController(ttsService);
-});
+final readerControllerProvider =
+    StateNotifierProvider<ReaderController, ReaderState>((ref) {
+      final ttsService = ref.watch(ttsServiceProvider);
+      return ReaderController(ttsService);
+    });

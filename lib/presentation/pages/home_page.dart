@@ -89,7 +89,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         return;
       }
 
-      await ref.read(readingSessionProvider.notifier).loadPdf(bytes);
+      await ref.read(readingSessionProvider.notifier).loadPdf(bytes, file.name);
       if (!pageContext.mounted) return;
 
       final currentSession = ref.read(readingSessionProvider);

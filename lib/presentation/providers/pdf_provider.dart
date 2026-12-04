@@ -27,7 +27,7 @@ class ReadingSessionNotifier extends StateNotifier<ReadingSession> {
         ),
       );
 
-  Future<void> loadPdf(Uint8List bytes) async {
+  Future<void> loadPdf(Uint8List bytes, String title) async {
     final extractor = _ref.read(pdfExtractorProvider);
     debugPrint('Extracting PDF text from ${bytes.length} bytes');
     final text = await extractor.extractText(bytes);
@@ -39,7 +39,7 @@ class ReadingSessionNotifier extends StateNotifier<ReadingSession> {
       sentences: sentences,
       currentIndex: 0,
       status: ReadingStatus.idle,
-      title: 'Document',
+      title: title,
     );
   }
 }

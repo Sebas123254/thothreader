@@ -1,17 +1,19 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 /// Defines the contract for text-to-speech services.
 abstract class TtsService {
   /// Starts speaking the given text.
-  void speak(String text);
+  Future<void> speak(String text);
 
   /// Stops any current speech playback.
-  void stop();
+  Future<void> stop();
 
   /// Sets the speech rate (e.g., 1.0 for normal speed).
   /// @param rate The desired rate, typically a value between 0.5 and 2.0.
-  void setRate(double rate);
+  Future<void> setRate(double rate);
 
   /// Event fired when speech playback finishes.
   Stream<void> get onComplete;
@@ -24,41 +26,58 @@ abstract class TtsService {
 /// Implementation of TtsService using flutter_tts.
 class FlutterTtsService implements TtsService {
   final FlutterTts _flutterTts = FlutterTts();
-  
-  // State variables
-  late StreamController<void> _onCompleteController;
-  late StreamController<Map<int, int>> _onProgressController;
 
-  // Current TTS state
+  final StreamController<void> _onCompleteController =
+      StreamController<void>.broadcast();
+  final StreamController<Map<int, int>> _onProgressController =
+      StreamController<Map<int, int>>.broadcast();
+
   bool _isSpeaking = false;
-  late double _currentRate;
+  late final Future<void> _initialization;
 
   FlutterTtsService() {
-    _onCompleteController = StreamController<void>();
-    _onProgressController = StreamController<Map<int, int>>();
-    
-    // Set default language
-    _initialize();
+    _initialization = _initialize();
   }
 
   /// Initializes the TTS engine and sets default parameters.
   Future<void> _initialize() async {
-    // Set locale to Mexican Spanish
-    await _flutterTts.setLanguage('es-MX');
-    _currentRate = 1.0;
-    await _flutterTts.setSpeechRate(_currentRate);
-    
-    // Setup listeners for progress and completion
+    _flutterTts.setErrorHandler((error) {
+      debugPrint('TTS engine error: $error');
+    });
+
+    String? selectedLanguage;
+    for (final language in ['es-MX', 'es-ES', 'es']) {
+      try {
+        final result = await _flutterTts.setLanguage(language);
+        if (result == false) {
+          debugPrint('TTS could not set language $language');
+          continue;
+        }
+        selectedLanguage = language;
+        break;
+      } catch (error) {
+        debugPrint('TTS failed to set language $language: $error');
+      }
+    }
+    if (selectedLanguage == null) {
+      throw StateError('TTS could not set a supported Spanish language');
+    }
+    debugPrint('TTS language: $selectedLanguage');
+    await _flutterTts.setSpeechRate(1.0);
+
     _flutterTts.setCompletionHandler(() {
       _isSpeaking = false;
       _onCompleteController.add(null);
     });
 
-    _flutterTts.setProgressHandler((String text, int start, int end, String word) {
+    _flutterTts.setProgressHandler((
+      String text,
+      int start,
+      int end,
+      String word,
+    ) {
       _onProgressController.add({start: end});
     });
-    
-    _isSpeaking = false;
   }
 
   @override
@@ -68,28 +87,24 @@ class FlutterTtsService implements TtsService {
   Stream<Map<int, int>> get onProgress => _onProgressController.stream;
 
   @override
-  void speak(String text) async {
+  Future<void> speak(String text) async {
+    await _initialization;
     if (_isSpeaking) {
-      // If already speaking, stop it first
-      stop();
-      // Re-initialize to ensure state is clean for the new speak call
-      await _initialize(); 
+      await stop();
     }
     await _flutterTts.speak(text);
     _isSpeaking = true;
   }
 
   @override
-  void stop() {
-    if (_isSpeaking) {
-      _flutterTts.stop();
-      _isSpeaking = false;
-    }
+  Future<void> stop() async {
+    await _flutterTts.stop();
+    _isSpeaking = false;
   }
 
   @override
-  void setRate(double rate) async {
+  Future<void> setRate(double rate) async {
+    await _initialization;
     await _flutterTts.setSpeechRate(rate);
-    _currentRate = rate;
   }
 }

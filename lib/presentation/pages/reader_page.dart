@@ -1,37 +1,72 @@
+import 'dart:async';
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+
 import 'package:thothreader/domain/models/reading_session.dart';
 import 'package:thothreader/domain/models/sentence.dart';
 import 'package:thothreader/presentation/controllers/reader_controller.dart';
 import 'package:thothreader/presentation/widgets/highlighted_sentence.dart';
+import 'package:thothreader/presentation/widgets/reader_controls.dart';
 
 /// A page for reading the PDF, featuring auto-scrolling, progress tracking, and word highlighting.
-class ReaderPage extends ConsumerWidget {
+class ReaderPage extends ConsumerStatefulWidget {
   final ReadingSession? session;
 
   const ReaderPage({super.key, this.session});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReaderPage> createState() => _ReaderPageState();
+}
+
+class _ReaderPageState extends ConsumerState<ReaderPage> {
+  final ItemScrollController _itemScrollController = ItemScrollController();
+  int? _pendingAutoScrollIndex;
+  double? _sliderValue;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        ref.read(readerControllerProvider.notifier).setSession(widget.session),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<ReaderState>(readerControllerProvider, (previous, next) {
+      if (previous?.currentIndex != next.currentIndex) {
+        _pendingAutoScrollIndex = next.currentIndex;
+      }
+
+      final pendingIndex = _pendingAutoScrollIndex;
+      if (pendingIndex != null &&
+          pendingIndex == next.currentIndex &&
+          next.playerState == PlayerState.playing) {
+        _pendingAutoScrollIndex = null;
+        _scheduleAutoScroll(pendingIndex);
+      }
+    });
+
     final readerState = ref.watch(readerControllerProvider);
     final controller = ref.read(readerControllerProvider.notifier);
 
     // Extract session data
-    final activeSession = readerState.session ?? session;
+    final activeSession = readerState.session ?? widget.session;
     if (activeSession == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        appBar: AppBar(title: const Text('Lector')),
+        body: const Center(child: CircularProgressIndicator()),
+        bottomNavigationBar: const SafeArea(child: ReaderControls()),
+      );
     }
 
     final sentences = activeSession.sentences;
     final currentIndex = readerState.currentIndex;
-
-    // Logic to handle auto-scroll to the current sentence
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (readerState.playerState == PlayerState.playing) {
-        _scrollToIndex(context, sentences.length, currentIndex);
-      }
-    });
 
     return Scaffold(
       appBar: AppBar(
@@ -49,65 +84,105 @@ class ReaderPage extends ConsumerWidget {
         children: [
           // Progress Bar & Info
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16.0,
+              vertical: 8.0,
+            ),
             child: Column(
               children: [
-                Text('Sentence ${currentIndex + 1} of ${sentences.length}'),
+                Text('Oración ${currentIndex + 1} de ${sentences.length}'),
                 Slider(
                   value: sentences.isEmpty
+                      ? 0
+                      : (_sliderValue ??
+                            currentIndex
+                                .clamp(0, sentences.length - 1)
+                                .toDouble()),
+                  max: sentences.isEmpty
                       ? 0.0
-                      : currentIndex.clamp(0, sentences.length - 1).toDouble(),
-                  max: sentences.isEmpty ? 0.0 : (sentences.length - 1).toDouble(),
-                  onChanged: (value) {
-                    controller.jumpTo(value.toInt());
-                  },
+                      : (sentences.length - 1).toDouble(),
+                  onChanged: sentences.isEmpty
+                      ? null
+                      : (value) => setState(() => _sliderValue = value),
+                  onChangeEnd: sentences.isEmpty
+                      ? null
+                      : (value) {
+                          setState(() => _sliderValue = null);
+                          controller.jumpTo(value.round());
+                        },
                 ),
               ],
             ),
           ),
           // Sentence List
           Expanded(
-            child: ScrollablePositionedList.builder(
-              itemCount: sentences.length,
-              itemBuilder: (context, index) {
-                final sentence = sentences[index];
-                final isCurrent = index == currentIndex;
-                final isRead = index < currentIndex;
+            child: NotificationListener<UserScrollNotification>(
+              onNotification: (notification) {
+                if (notification.direction != ScrollDirection.idle) {
+                  _pendingAutoScrollIndex = null;
+                }
+                return false;
+              },
+              child: ScrollablePositionedList.builder(
+                itemScrollController: _itemScrollController,
+                itemCount: sentences.length,
+                itemBuilder: (context, index) {
+                  final sentence = sentences[index];
+                  final isCurrent = index == currentIndex;
+                  final isRead = index < currentIndex;
 
-                // word range logic
-                int? currentStart;
-                int? currentEnd;
-                if (isCurrent) {
-                  final offsets = readerState.currentWordOffsets;
-                  for (var entry in offsets.entries) {
-                    if (entry.key >= sentence.startOffset &&
-                        entry.key <= sentence.endOffset) {
-                      currentStart = entry.key;
-                      currentEnd = entry.value;
-                      break;
+                  int? currentStart;
+                  int? currentEnd;
+                  if (isCurrent) {
+                    for (final entry
+                        in readerState.currentWordOffsets.entries) {
+                      if (entry.key >= 0 &&
+                          entry.value >= entry.key &&
+                          entry.value <= sentence.text.length) {
+                        currentStart = entry.key;
+                        currentEnd = entry.value;
+                        break;
+                      }
                     }
                   }
-                }
 
-                return _SentenceListItem(
-                  sentence: sentence,
-                  isCurrent: isCurrent,
-                  isRead: isRead,
-                  currentStart: currentStart,
-                  currentEnd: currentEnd,
-                  onTap: () => controller.jumpTo(index),
-                );
-              },
+                  return _SentenceListItem(
+                    sentence: sentence,
+                    isCurrent: isCurrent,
+                    isRead: isRead,
+                    currentStart: currentStart,
+                    currentEnd: currentEnd,
+                    onTap: () => controller.jumpTo(index),
+                  );
+                },
+              ),
             ),
           ),
         ],
       ),
+      bottomNavigationBar: const SafeArea(child: ReaderControls()),
     );
   }
 
-  /// Helper to scroll to a specific index in ScrollablePositionedList
-  static void _scrollToIndex(BuildContext context, int total, int index) {
-    // Scroll logic can be wired with ItemScrollController when needed.
+  void _scheduleAutoScroll(int index) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_itemScrollController.isAttached) return;
+
+      final state = ref.read(readerControllerProvider);
+      if (state.currentIndex != index ||
+          state.playerState != PlayerState.playing) {
+        return;
+      }
+
+      unawaited(
+        _itemScrollController.scrollTo(
+          index: index,
+          alignment: 0.2,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeInOut,
+        ),
+      );
+    });
   }
 }
 

@@ -21,8 +21,8 @@ class HighlightedSentence extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double opacity = isRead ? 0.6 : 1.0;
-    final Color textColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: opacity);
+    final Color textColor = Theme.of(context).colorScheme.onSurface
+        .withValues(alpha: opacity);
 
     return RichText(
       text: TextSpan(
@@ -38,43 +38,51 @@ class HighlightedSentence extends StatelessWidget {
 
   List<InlineSpan> _buildSpans(BuildContext context, Color textColor) {
     final List<InlineSpan> spans = [];
-    int lastIndex = 0;
-
-    // We only highlight if it's the current sentence and we have a valid range
-    if (isCurrent && currentStart != null && currentEnd != null) {
-      // Validate range
-      if (currentStart! >= 0 &&
-          currentStart! <= sentence.text.length &&
-          currentEnd! >= currentStart! &&
-          currentEnd! <= sentence.text.length) {
-        // Add text before highlight
-        if (currentStart! > lastIndex) {
-          spans.add(TextSpan(
-            text: sentence.text.substring(lastIndex, currentStart!),
-            style: TextStyle(color: textColor),
-          ));
-        }
-
-        // Add highlight
-        spans.add(TextSpan(
-          text: sentence.text.substring(currentStart!, currentEnd!),
-          style: TextStyle(
-            backgroundColor:
-                Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
-            color: Theme.of(context).colorScheme.onPrimary,
-          ),
-        ));
-
-        lastIndex = currentEnd!;
-      }
+    if (!isCurrent) {
+      return [
+        TextSpan(
+          text: sentence.text,
+          style: TextStyle(color: textColor),
+        ),
+      ];
     }
 
-    // Add remaining text
-    if (lastIndex < sentence.text.length) {
-      spans.add(TextSpan(
-        text: sentence.text.substring(lastIndex),
-        style: TextStyle(color: textColor),
-      ));
+    final hasValidRange =
+        currentStart != null &&
+        currentEnd != null &&
+        currentStart! >= 0 &&
+        currentEnd! >= currentStart! &&
+        currentEnd! <= sentence.text.length;
+    final start = hasValidRange ? currentStart! : 0;
+    final end = hasValidRange ? currentEnd! : sentence.text.length;
+
+    if (start > 0) {
+      spans.add(
+        TextSpan(
+          text: sentence.text.substring(0, start),
+          style: TextStyle(color: textColor),
+        ),
+      );
+    }
+
+    spans.add(
+      TextSpan(
+        text: sentence.text.substring(start, end),
+        style: TextStyle(
+          backgroundColor: Theme.of(context).colorScheme.primary
+              .withValues(alpha: 0.3),
+          color: textColor,
+        ),
+      ),
+    );
+
+    if (end < sentence.text.length) {
+      spans.add(
+        TextSpan(
+          text: sentence.text.substring(end),
+          style: TextStyle(color: textColor),
+        ),
+      );
     }
 
     return spans;
